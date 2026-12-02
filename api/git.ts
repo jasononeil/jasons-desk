@@ -97,6 +97,25 @@ export async function addWorktree(args: {
 }): Promise<void> {
   await mkdir(dirname(args.worktreePath), { recursive: true });
   const git = simpleGit(args.repoPath);
+  // Drop registrations for worktrees whose directories were deleted (e.g. a
+  // tool created one in a temp dir that's since been cleaned up); otherwise
+  // git still considers their branches checked out. Prune skips locked
+  // worktrees, so unlock the one holding our branch if its directory is gone.
+  const stalePath = await findWorktreeForBranch(git, args.branchName);
+  if (stalePath && !existsSync(stalePath)) {
+    await git.raw(["worktree", "unlock", stalePath]).catch(() => {});
+  }
+  await git.raw(["worktree", "prune"]);
+  const existingPath = await findWorktreeForBranch(git, args.branchName);
+  if (existingPath) {
+    throw new Error(
+      `Branch '${args.branchName}' is already checked out in a worktree outside desk:\n` +
+        `  ${existingPath}\n` +
+        `Either work there (cd '${existingPath}'), or remove it and re-run:\n` +
+        `  git -C '${args.repoPath}' worktree remove '${existingPath}'\n` +
+        `(If it's locked, unlock it first with \`git worktree unlock\`.)`,
+    );
+  }
   if (await branchExistsAnywhere(git, args.branchName)) {
     await git.raw(["worktree", "add", args.worktreePath, args.branchName]);
   } else {
@@ -118,6 +137,20 @@ function canonicalize(path: string): string {
   } catch {
     return path;
   }
+}
+
+/** Path of the worktree that has `branchName` checked out, if any. */
+async function findWorktreeForBranch(
+  git: SimpleGit,
+  branchName: string,
+): Promise<string | null> {
+  const out = await git.raw(["worktree", "list", "--porcelain"]);
+  let path: string | null = null;
+  for (const line of out.split("\n")) {
+    if (line.startsWith("worktree ")) path = line.slice("worktree ".length);
+    else if (line === `branch refs/heads/${branchName}`) return path;
+  }
+  return null;
 }
 
 async function branchExistsAnywhere(

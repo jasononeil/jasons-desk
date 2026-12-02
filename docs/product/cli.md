@@ -19,6 +19,7 @@ The primary interaction. Given a repo and branch, `desk` ensures the repo is clo
 - Always pulls latest before setting up
 - Creates the branch from the freshly fetched `origin/<default>` if it doesn't exist yet (with no upstream set, so it won't track the default branch)
 - Idempotent — re-running takes you back to an existing worktree
+- Prunes stale worktree registrations (e.g. an agent's temp worktree that was deleted) so their branches can be opened. If the branch is still checked out in a live worktree outside desk, it stops with the path and the `git worktree remove` command to free it
 - Notifies you when you're leaving an existing worktree
 - Runs `direnv allow` on the worktree path if direnv is installed, so the shell doesn't prompt on entry
 

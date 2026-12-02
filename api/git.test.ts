@@ -213,6 +213,110 @@ describe("addWorktree", () => {
     expect(existsSync(join(wt, "ONLY-ON-BRANCH.md"))).toBe(true);
   });
 
+  test("prunes a stale worktree elsewhere that holds the branch", async () => {
+    const { remoteUrl, tmpRoot, defaultBranch } = await makeBareRepo();
+    tmpRoots.push(tmpRoot);
+    const deskHome = makeDeskHome();
+    const destPath = repoPath({ deskHome, orgName: "org", repoName: "repo" });
+    await cloneRepo({ remoteUrl, destPath });
+
+    // Simulate another tool creating a worktree in a temp dir that later
+    // gets deleted without `git worktree remove`.
+    const foreign = join(makeDeskHome(), "foreign");
+    await simpleGit(destPath).raw([
+      "worktree",
+      "add",
+      "-b",
+      "topic",
+      foreign,
+      `origin/${defaultBranch}`,
+    ]);
+    rmSync(foreign, { recursive: true, force: true });
+
+    const wt = worktreePath({
+      deskHome,
+      orgName: "org",
+      repoName: "repo",
+      branchName: "topic",
+    });
+    await addWorktree({
+      repoPath: destPath,
+      worktreePath: wt,
+      branchName: "topic",
+      defaultBranch,
+    });
+
+    expect(existsSync(join(wt, "README.md"))).toBe(true);
+  });
+
+  test("prunes a stale *locked* worktree elsewhere that holds the branch", async () => {
+    const { remoteUrl, tmpRoot, defaultBranch } = await makeBareRepo();
+    tmpRoots.push(tmpRoot);
+    const deskHome = makeDeskHome();
+    const destPath = repoPath({ deskHome, orgName: "org", repoName: "repo" });
+    await cloneRepo({ remoteUrl, destPath });
+
+    const foreign = join(makeDeskHome(), "foreign");
+    await simpleGit(destPath).raw([
+      "worktree",
+      "add",
+      "--lock",
+      "-b",
+      "topic",
+      foreign,
+      `origin/${defaultBranch}`,
+    ]);
+    rmSync(foreign, { recursive: true, force: true });
+
+    const wt = worktreePath({
+      deskHome,
+      orgName: "org",
+      repoName: "repo",
+      branchName: "topic",
+    });
+    await addWorktree({
+      repoPath: destPath,
+      worktreePath: wt,
+      branchName: "topic",
+      defaultBranch,
+    });
+
+    expect(existsSync(join(wt, "README.md"))).toBe(true);
+  });
+
+  test("explains how to recover when the branch is checked out elsewhere", async () => {
+    const { remoteUrl, tmpRoot, defaultBranch } = await makeBareRepo();
+    tmpRoots.push(tmpRoot);
+    const deskHome = makeDeskHome();
+    const destPath = repoPath({ deskHome, orgName: "org", repoName: "repo" });
+    await cloneRepo({ remoteUrl, destPath });
+
+    const foreign = join(makeDeskHome(), "foreign");
+    await simpleGit(destPath).raw([
+      "worktree",
+      "add",
+      "-b",
+      "topic",
+      foreign,
+      `origin/${defaultBranch}`,
+    ]);
+
+    const wt = worktreePath({
+      deskHome,
+      orgName: "org",
+      repoName: "repo",
+      branchName: "topic",
+    });
+    await expect(
+      addWorktree({
+        repoPath: destPath,
+        worktreePath: wt,
+        branchName: "topic",
+        defaultBranch,
+      }),
+    ).rejects.toThrow(/already checked out in a worktree outside desk[\s\S]*worktree remove/);
+  });
+
   test("checks out the default branch in a worktree", async () => {
     // Regression: when the base is non-bare and has the default branch
     // checked out, `git worktree add main main` fails. The base must be bare.
